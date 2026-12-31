@@ -60,7 +60,6 @@ const METRIC_TABS: { key: MetricKey; label: string; unit: string; format: (v: nu
   { key: "sessions", label: "Sessions", unit: "", format: (v) => String(v) },
   { key: "hours", label: "Duration", unit: "h", format: (v) => v.toFixed(1) },
   { key: "km", label: "Distance", unit: "km", format: (v) => v.toFixed(1) },
-  { key: "calories", label: "Calories", unit: "kcal", format: (v) => Math.round(v).toLocaleString("en-US") },
 ];
 
 const tooltipStyle = {

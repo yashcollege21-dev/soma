@@ -1,3 +1,4 @@
+import { outboundSyncBlocked } from "@/lib/outbound-sync";
 import { NextResponse } from "next/server";
 import { GarminAuth, DBTokenStore } from "garmin-auth";
 import { getDb } from "@/lib/db";
@@ -40,6 +41,8 @@ export async function POST(req: Request): Promise<Response> {
       }
       let client = null;
       if (body.push) {
+        const blocked = outboundSyncBlocked();
+        if (blocked) return blocked;
         const databaseUrl = process.env.DATABASE_URL;
         if (!databaseUrl) return NextResponse.json({ error: "DATABASE_URL not set" }, { status: 500 });
         client = await new GarminAuth({ store: new DBTokenStore(databaseUrl) }).client();

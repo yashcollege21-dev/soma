@@ -1,3 +1,4 @@
+import { outboundSyncEnabled } from "@/lib/outbound-sync";
 import { NextResponse } from "next/server";
 import { GarminAuth, DBTokenStore } from "garmin-auth";
 import { getDb } from "@/lib/db";
@@ -50,7 +51,7 @@ export async function POST(req: Request): Promise<Response> {
       const { current } = await getPlanLifecycle(sql, today);
       if (!current) return NextResponse.json({ error: "no current plan" }, { status: 404 });
       if (current.state === "dropped") return NextResponse.json({ ok: true, planId: current.id, removed: 0, failed: 0, already: true });
-      const client = current.pushedAhead > 0 ? await garminClient() : null;
+      const client = current.pushedAhead > 0 && outboundSyncEnabled() ? await garminClient() : null;
       const drop = () => dropPlan(sql, client, current.id, today);
       // Deleting the plan's workouts on Garmin must not overlap a push of them (#1281).
       const run = client ? await withGarminSyncLock(sql, drop) : { ran: true as const, value: await drop() };

@@ -1,3 +1,4 @@
+import { outboundSyncBlocked } from "@/lib/outbound-sync";
 import { NextRequest, NextResponse } from "next/server";
 import { DBTokenStore, GarminAuth } from "garmin-auth";
 import { getDb } from "@/lib/db";
@@ -26,6 +27,8 @@ export async function GET() {
 
 /** `{ "action": "sync_all" }` sends every routine that changed to Garmin. */
 export async function POST(req: NextRequest) {
+  const blocked = outboundSyncBlocked();
+  if (blocked) return blocked;
   const body = (await req.json().catch(() => null)) as { action?: unknown } | null;
   if (body?.action !== "sync_all") return NextResponse.json({ error: "action must be sync_all" }, { status: 400 });
   const databaseUrl = process.env.DATABASE_URL;

@@ -106,6 +106,8 @@ const routine = (body: unknown) =>
 beforeEach(() => {
   vi.stubEnv("DATABASE_URL", "postgresql://test@localhost/test");
   vi.stubEnv("CRON_SECRET", "");
+  // Exercise legacy lock behavior only with explicit opt-in to outbound actions.
+  vi.stubEnv("SOMA_ENABLE_OUTBOUND_SYNC", "true");
   h.locked.busy = false;
   h.locked.calls = 0;
   for (const f of [h.sql, h.upload, h.resend, h.reconcile, h.queueAction, h.deleteDup, h.pushPlan, h.enrichRuns, h.createPlan, h.dropPlan, h.syncRoutines, h.routineAction]) f.mockReset();

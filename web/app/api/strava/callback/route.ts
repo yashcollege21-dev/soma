@@ -8,6 +8,12 @@ export async function GET(req: NextRequest) {
   const baseUrl =
     process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000";
 
+  const state = req.nextUrl.searchParams.get("state");
+  const expected = req.cookies.get("strava_oauth_state")?.value;
+  if (!state || !expected || state !== expected) {
+    return NextResponse.redirect(`${baseUrl}/connections?error=invalid_strava_state`);
+  }
+
   if (error || !code) {
     return NextResponse.redirect(
       `${baseUrl}/connections?error=${error || "no_code"}`
@@ -44,6 +50,9 @@ export async function GET(req: NextRequest) {
   }
 
   const tokens = await tokenResp.json();
+  if (!tokens.access_token || !tokens.refresh_token || !Number.isFinite(tokens.expires_at)) {
+    return NextResponse.redirect(`${baseUrl}/connections?error=invalid_strava_tokens`);
+  }
 
   // Store credentials in DB
   const sql = getDb();
@@ -70,7 +79,7 @@ export async function GET(req: NextRequest) {
       status = 'active'
   `;
 
-  return NextResponse.redirect(
-    `${baseUrl}/connections?connected=strava`
-  );
+  const response = NextResponse.redirect(`${baseUrl}/connections?connected=strava`);
+  response.cookies.set("strava_oauth_state", "", { path: "/api/strava/callback", maxAge: 0 });
+  return response;
 }

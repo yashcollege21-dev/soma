@@ -58,7 +58,7 @@ describe("POST /api/webhooks/hevy", () => {
     expect(await res.json()).toEqual({ ok: true, workoutId: "w1" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("https://api.github.com/repos/owner/repo/dispatches");
+    expect(url).toBe("https://api.github.com/repos/yashcollege21-dev/soma/dispatches");
     expect(JSON.parse(init.body)).toEqual({
       event_type: "sync-trigger",
       client_payload: { source: "hevy-webhook", workoutId: "w1" },

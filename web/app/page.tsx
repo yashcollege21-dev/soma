@@ -16,7 +16,6 @@ import { InteractiveThisWeek } from "@/components/interactive-this-week";
 import { TimeRangeSelector } from "@/components/time-range-selector";
 import { rangeToDays } from "@/lib/time-ranges";
 import { getDb } from "@/lib/db";
-import { hiddenGarminCopies } from "@/lib/hevy-deleted";
 import type { Numeric } from "@/lib/json";
 import type { HevyExercise } from "@/lib/hevy-types";
 import { freshness, staleHeadline, todayKey, RECOVERY_MAX_AGE_DAYS } from "banister";
@@ -63,14 +62,8 @@ interface ActivityCountRow {
   cnt: Numeric;
 }
 
-interface HevyWorkoutRow {
-  workout_id: string;
-  title: string | null;
-  start_time: string;
-  end_time: string | null;
-}
-
 interface RecentActivity {
+  strava_id?: string | null;
   activity_id: string | null;
   type_key: string;
   date: string;
@@ -120,6 +113,7 @@ interface RhrRow {
 
 /** One activity inside a heatmap day. Garmin days carry a begin_ts; Hevy-only days do not. */
 interface HeatmapActivity {
+  strava_id?: string | null;
   activity_id: string | null;
   type_key: string;
   name: string;
@@ -244,182 +238,74 @@ async function getGymFrequency(cutoff: string) {
 async function getRunningStats(cutoff: string) {
   const sql = getDb();
   const rows = await sql`
-    SELECT
-      COUNT(*) as total_runs,
-      SUM((raw_json->>'distance')::float) / 1000.0 as total_km,
-      -- VO2max is a point-in-time fitness metric, not a range aggregate: show the
-      -- latest value regardless of the selected range (was MAX-over-range, which
-      -- made it read 54 at 6M but 57 at "All").
-      (SELECT (a.raw_json->>'vO2MaxValue')::float
-         FROM garmin_activity_raw a
-        WHERE a.endpoint_name = 'summary'
-          AND a.raw_json->>'vO2MaxValue' IS NOT NULL
-          AND a.raw_json->'activityType'->>'typeKey' IN ('running', 'treadmill_running')
-        ORDER BY a.activity_id DESC
-        LIMIT 1) as vo2max
-    FROM garmin_activity_raw
-    WHERE endpoint_name = 'summary'
-      AND raw_json->'activityType'->>'typeKey' IN ('running', 'treadmill_running')
-      AND (raw_json->>'startTimeLocal')::timestamp >= ${cutoff}::date
+    SELECT COUNT(*) as total_runs, SUM((raw_json->>'distance')::float) / 1000.0 as total_km,
+      NULL::float as vo2max
+    FROM strava_raw_data WHERE endpoint_name = 'cardio_summary'
+      AND raw_json->>'dashboard_type' IN ('running', 'treadmill_running')
+      AND (raw_json->>'start_date_local')::timestamp >= ${cutoff}::date
   `;
   return rows[0] || null;
 }
 
 async function getActivityCounts(cutoff: string) {
   const sql = getDb();
-  // Garmin activities (non-strength)
-  const garminRows = await sql`
-    SELECT
-      raw_json->'activityType'->>'typeKey' as type_key,
-      COUNT(*) as cnt
-    FROM garmin_activity_raw
-    WHERE endpoint_name = 'summary'
-      AND (raw_json->>'startTimeLocal')::timestamp >= ${cutoff}::date
+  const tz = await requestTz();
+  const rows = await sql`
+    SELECT raw_json->>'dashboard_type' AS type_key, COUNT(*) AS cnt
+    FROM strava_raw_data WHERE endpoint_name = 'cardio_summary'
+      AND (raw_json->>'start_date_local')::timestamp >= ${cutoff}::date
     GROUP BY type_key
-    ORDER BY cnt DESC
+    UNION ALL
+    SELECT 'strength_training', COUNT(*) FROM hevy_raw_data WHERE endpoint_name = 'workout'
+      AND (raw_json->>'start_time')::timestamptz AT TIME ZONE ${tz} >= ${cutoff}::date
   `;
-  // Hevy workouts (authoritative for gym/strength data)
-  const hevyCount = await sql`
-    SELECT COUNT(*) as cnt
-    FROM hevy_raw_data
-    WHERE endpoint_name = 'workout'
-      AND (raw_json->>'start_time')::timestamp >= ${cutoff}::date
-  `;
-  const hevyCnt = Number(hevyCount[0]?.cnt || 0);
-
-  // Replace Garmin strength counts with Hevy count (avoids double-counting)
-  const strengthTypes = new Set(["strength_training", "gym"]);
-  const rows = (garminRows as ActivityCountRow[]).filter((r) => !strengthTypes.has(r.type_key));
-  if (hevyCnt > 0) {
-    rows.push({ type_key: "strength_training", cnt: hevyCnt });
-  }
-  return rows;
+  return (rows as ActivityCountRow[]).filter((r) => Number(r.cnt) > 0);
 }
 
-async function getRecentActivities(cutoff: string) {
+async function getRecentActivities(cutoff: string): Promise<RecentActivity[]> {
   const sql = getDb();
-  const hidden = await hiddenGarminCopies(sql);
-  // Get recent Garmin activities (dedup by startTime+name, keep highest-calorie entry)
-  const garminRows = await sql`
-    SELECT * FROM (
-      SELECT DISTINCT ON ((raw_json->>'startTimeLocal'), raw_json->>'activityName')
-        activity_id::text as activity_id,
-        raw_json->'activityType'->>'typeKey' as type_key,
-        (raw_json->>'startTimeLocal')::text as date,
-        raw_json->>'activityName' as name,
-        (raw_json->>'distance')::float / 1000.0 as distance_km,
-        (raw_json->>'duration')::float / 60.0 as duration_min,
-        (raw_json->>'calories')::float as calories,
-        (raw_json->>'beginTimestamp')::bigint as begin_ts
-      FROM garmin_activity_raw
-      WHERE endpoint_name = 'summary'
-        AND (raw_json->>'startTimeLocal')::timestamp >= ${cutoff}::date
-        AND NOT (activity_id = ANY(${hidden}::bigint[]))
-      ORDER BY (raw_json->>'startTimeLocal'), raw_json->>'activityName', (raw_json->>'calories')::float DESC
-    ) deduped
-    ORDER BY date DESC
-    LIMIT 15
+  const tz = await requestTz();
+  const rows = await sql`
+    SELECT NULL::text AS activity_id, strava_id::text AS strava_id, raw_json->>'dashboard_type' AS type_key,
+      raw_json->>'start_date' AS date, raw_json->>'name' AS name,
+      (raw_json->>'distance')::float / 1000.0 AS distance_km,
+      (raw_json->>'moving_time')::float / 60.0 AS duration_min,
+      NULL::float AS calories, NULL::text AS workout_id
+    FROM strava_raw_data WHERE endpoint_name = 'cardio_summary'
+      AND (raw_json->>'start_date_local')::timestamp >= ${cutoff}::date
+    UNION ALL
+    SELECT NULL::text, NULL::text, 'strength_training', raw_json->>'start_time',
+      COALESCE(raw_json->>'title', 'Workout'), 0,
+      GREATEST(0, EXTRACT(EPOCH FROM ((raw_json->>'end_time')::timestamptz - (raw_json->>'start_time')::timestamptz)) / 60.0),
+      NULL::float, raw_json->>'id'
+    FROM hevy_raw_data WHERE endpoint_name = 'workout'
+      AND (raw_json->>'start_time')::timestamptz AT TIME ZONE ${tz} >= ${cutoff}::date
+    ORDER BY date DESC LIMIT 15
   `;
-
-  // Get all recent Hevy workouts (to match gym activities AND find Hevy-only workouts)
-  const hevyRows = await sql`
-    SELECT
-      raw_json->>'id' as workout_id,
-      raw_json->>'title' as title,
-      raw_json->>'start_time' as start_time,
-      raw_json->>'end_time' as end_time
-    FROM hevy_raw_data
-    WHERE endpoint_name = 'workout'
-      AND (raw_json->>'start_time')::timestamp >= ${cutoff}::date
-    ORDER BY raw_json->>'start_time' DESC
-    LIMIT 20
-  `;
-
-  // Match Garmin strength activities to Hevy workouts by timestamp proximity (within 4 hours)
-  // This avoids timezone mismatch: Garmin uses local time, Hevy uses UTC
-  const matchedHevyIds = new Set<string>();
-  const MATCH_WINDOW_MS = 4 * 3600 * 1000; // 4 hours
-
-  const hevy = hevyRows as HevyWorkoutRow[];
-
-  const merged: RecentActivity[] = (garminRows as Omit<RecentActivity, "workout_id">[]).map((r) => {
-    if (r.type_key !== "strength_training") return { ...r, workout_id: null };
-
-    const garminMs = Number(r.begin_ts);
-    let bestMatch: HevyWorkoutRow | null = null;
-    let bestDiff = Infinity;
-    for (const h of hevy) {
-      const hevyMs = new Date(h.start_time).getTime();
-      const diff = Math.abs(garminMs - hevyMs);
-      if (diff < MATCH_WINDOW_MS && diff < bestDiff) {
-        bestDiff = diff;
-        bestMatch = h;
-      }
-    }
-    if (bestMatch) matchedHevyIds.add(bestMatch.workout_id);
-    return { ...r, workout_id: bestMatch?.workout_id || null };
-  });
-
-  // Add Hevy-only workouts (not matched to any Garmin activity)
-  for (const h of hevy) {
-    if (matchedHevyIds.has(h.workout_id)) continue;
-    const start = new Date(h.start_time);
-    const end = h.end_time ? new Date(h.end_time) : start;
-    const durationMin = (end.getTime() - start.getTime()) / 60000;
-    merged.push({
-      activity_id: null,
-      type_key: "strength_training",
-      date: h.start_time,
-      name: h.title || "Workout",
-      distance_km: 0,
-      duration_min: durationMin > 0 ? durationMin : 0,
-      calories: null,
-      workout_id: h.workout_id,
-    });
-  }
-
-  // Sort by date descending and limit
-  merged.sort((a, b) => {
-    const da = new Date(a.date).getTime();
-    const db = new Date(b.date).getTime();
-    return db - da;
-  });
-
-  return merged.slice(0, 15);
+  return rows as RecentActivity[];
 }
 
 async function getWeeklyTrainingSummary() {
-  // The calendar date on the device that makes this request, never the database's New York clock.
   const today = await todayForRequest();
+  const tz = await requestTz();
   const sql = getDb();
-  const hidden = await hiddenGarminCopies(sql);
-  // This week (Mon-Sun) and last week
-  // Use all Garmin activities (they have calorie/distance data)
-  // Note: Hevy gym workouts also appear in Garmin via sync, so Garmin is complete for recent weeks
   const rows = await sql`
-    WITH week_data AS (
-      SELECT
-        CASE
-          WHEN (raw_json->>'startTimeLocal')::timestamp >= DATE_TRUNC('week', ${today}::date)
-          THEN 'this_week'
-          ELSE 'last_week'
-        END as period,
-        raw_json->'activityType'->>'typeKey' as type_key,
-        (raw_json->>'duration')::float / 3600.0 as hours,
-        (raw_json->>'distance')::float / 1000.0 as km,
-        (raw_json->>'calories')::float as cal
-      FROM garmin_activity_raw
-      WHERE endpoint_name = 'summary'
-        AND (raw_json->>'startTimeLocal')::timestamp >= DATE_TRUNC('week', ${today}::date) - INTERVAL '7 days'
-        AND NOT (activity_id = ANY(${hidden}::bigint[]))
+    WITH sessions AS (
+      SELECT (raw_json->>'start_date_local')::date AS day,
+        COALESCE((raw_json->>'moving_time')::float, 0) / 3600.0 AS hours,
+        COALESCE((raw_json->>'distance')::float, 0) / 1000.0 AS km
+      FROM strava_raw_data WHERE endpoint_name = 'cardio_summary'
+      UNION ALL
+      SELECT ((raw_json->>'start_time')::timestamptz AT TIME ZONE ${tz})::date AS day,
+        GREATEST(0, EXTRACT(EPOCH FROM ((raw_json->>'end_time')::timestamptz - (raw_json->>'start_time')::timestamptz)) / 3600.0),
+        0::float
+      FROM hevy_raw_data WHERE endpoint_name = 'workout'
     )
-    SELECT
-      period,
-      COUNT(*) as sessions,
-      ROUND(SUM(hours)::numeric, 1) as total_hours,
-      ROUND(SUM(km)::numeric, 0) as total_km,
-      ROUND(SUM(cal)::numeric, 0) as total_cal
-    FROM week_data
+    SELECT CASE WHEN day >= DATE_TRUNC('week', ${today}::date) THEN 'this_week' ELSE 'last_week' END AS period,
+      COUNT(*) AS sessions, ROUND(SUM(hours)::numeric, 1) AS total_hours,
+      ROUND(SUM(km)::numeric, 0) AS total_km, NULL::numeric AS total_cal
+    FROM sessions WHERE day >= DATE_TRUNC('week', ${today}::date) - INTERVAL '7 days'
+      AND day <= ${today}::date
     GROUP BY period
   `;
   const result: Record<string, WeekSummaryRow> = {};
@@ -429,21 +315,14 @@ async function getWeeklyTrainingSummary() {
 
 async function getTrainingStreak() {
   const sql = getDb();
-  const hidden = await hiddenGarminCopies(sql);
-  // Get distinct training dates from both Garmin and Hevy
+  const tz = await requestTz();
   const rows = await sql`
     SELECT DISTINCT day FROM (
-      SELECT LEFT((raw_json->>'startTimeLocal')::text, 10) as day
-      FROM garmin_activity_raw
-      WHERE endpoint_name = 'summary'
-        AND NOT (activity_id = ANY(${hidden}::bigint[]))
+      SELECT LEFT(raw_json->>'start_date_local', 10) AS day FROM strava_raw_data WHERE endpoint_name = 'cardio_summary'
       UNION
-      SELECT LEFT((raw_json->>'start_time')::text, 10) as day
-      FROM hevy_raw_data
-      WHERE endpoint_name = 'workout'
-    ) combined
-    ORDER BY day DESC
-    LIMIT 90
+      SELECT (((raw_json->>'start_time')::timestamptz AT TIME ZONE ${tz})::date)::text
+      FROM hevy_raw_data WHERE endpoint_name = 'workout'
+    ) combined ORDER BY day DESC LIMIT 90
   `;
   if (!rows.length) return 0;
 
@@ -642,106 +521,26 @@ async function getRestingHRTrend(cutoff: string) {
 
 
 
-async function getActivityHeatmap(cutoff: string) {
+async function getActivityHeatmap(cutoff: string): Promise<HeatmapDay[]> {
   const sql = getDb();
-  const hidden = await hiddenGarminCopies(sql);
+  const tz = await requestTz();
   const rows = await sql`
-    SELECT
-      LEFT((raw_json->>'startTimeLocal')::text, 10) as date,
-      COUNT(*) as count,
-      array_agg(DISTINCT raw_json->'activityType'->>'typeKey') as types,
-      json_agg(json_build_object(
-        'activity_id', activity_id::text,
-        'type_key', raw_json->'activityType'->>'typeKey',
-        'name', raw_json->>'activityName',
-        'begin_ts', (raw_json->>'beginTimestamp')::bigint
-      )) as activities
-    FROM garmin_activity_raw
-    WHERE endpoint_name = 'summary'
-      AND (raw_json->>'startTimeLocal')::timestamp >= ${cutoff}::date
-      AND NOT (activity_id = ANY(${hidden}::bigint[]))
-    GROUP BY date
-    ORDER BY date ASC
+    WITH sessions AS (
+      SELECT LEFT(raw_json->>'start_date_local', 10) AS date, raw_json->>'dashboard_type' AS type_key,
+        raw_json->>'name' AS name, strava_id::text AS strava_id, NULL::text AS workout_id
+      FROM strava_raw_data WHERE endpoint_name = 'cardio_summary'
+      UNION ALL
+      SELECT (((raw_json->>'start_time')::timestamptz AT TIME ZONE ${tz})::date)::text,
+        'strength_training', COALESCE(raw_json->>'title', 'Gym'), NULL::text, raw_json->>'id'
+      FROM hevy_raw_data WHERE endpoint_name = 'workout'
+    )
+    SELECT date, COUNT(*) AS count, array_agg(DISTINCT type_key) AS types,
+      json_agg(json_build_object('activity_id', NULL, 'strava_id', strava_id, 'type_key', type_key,
+        'name', name, 'begin_ts', NULL, 'workout_id', workout_id)) AS activities
+    FROM sessions WHERE date >= ${cutoff}
+    GROUP BY date ORDER BY date ASC
   `;
-
-  // Get ALL Hevy workouts in range for matching and adding Hevy-only days
-  const hevyRows = await sql`
-    SELECT
-      raw_json->>'id' as workout_id,
-      raw_json->>'start_time' as start_time,
-      raw_json->>'title' as title
-    FROM hevy_raw_data
-    WHERE endpoint_name = 'workout'
-      AND (raw_json->>'start_time')::timestamp >= ${cutoff}::date
-    ORDER BY raw_json->>'start_time' DESC
-  `;
-  const hevyList = (hevyRows as HevyWorkoutRow[]).map((r) => ({
-    workout_id: r.workout_id,
-    start_ms: new Date(r.start_time).getTime(),
-    start_time: r.start_time,
-    title: r.title,
-  }));
-
-  const MATCH_WINDOW_MS = 4 * 3600 * 1000;
-  const matchedHevyIds = new Set<string>();
-
-  // Match Garmin strength_training activities with Hevy workouts
-  const garminResult: HeatmapDay[] = (rows as (Omit<HeatmapDay, "activities"> & {
-    activities: HeatmapActivity[] | string;
-  })[]).map((row) => {
-    const acts: HeatmapActivity[] =
-      typeof row.activities === "string" ? JSON.parse(row.activities) : row.activities;
-    return {
-      ...row,
-      activities: acts.map((a) => {
-        if (a.type_key !== "strength_training" || !a.begin_ts) return { ...a, workout_id: null };
-        const garminMs = Number(a.begin_ts);
-        let bestId: string | null = null;
-        let bestDiff = Infinity;
-        for (const h of hevyList) {
-          const diff = Math.abs(garminMs - h.start_ms);
-          if (diff < MATCH_WINDOW_MS && diff < bestDiff) {
-            bestDiff = diff;
-            bestId = h.workout_id;
-          }
-        }
-        if (bestId) matchedHevyIds.add(bestId);
-        return { ...a, workout_id: bestId };
-      }),
-    };
-  });
-
-  // Add Hevy-only workouts (not matched to any Garmin activity)
-  const resultMap = new Map(garminResult.map((r) => [r.date, r]));
-  for (const h of hevyList) {
-    if (matchedHevyIds.has(h.workout_id)) continue;
-    const dateStr = h.start_time.slice(0, 10);
-    const existing = resultMap.get(dateStr);
-    const hevyActivity: HeatmapActivity = {
-      activity_id: null,
-      type_key: "strength_training",
-      name: h.title || "Gym",
-      begin_ts: h.start_ms,
-      workout_id: h.workout_id,
-    };
-    if (existing) {
-      existing.count = Number(existing.count) + 1;
-      existing.activities.push(hevyActivity);
-      if (!existing.types.includes("strength_training")) {
-        existing.types.push("strength_training");
-      }
-    } else {
-      const newRow: HeatmapDay = {
-        date: dateStr,
-        count: 1,
-        types: ["strength_training"],
-        activities: [hevyActivity],
-      };
-      resultMap.set(dateStr, newRow);
-    }
-  }
-
-  return Array.from(resultMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+  return rows.map((r) => ({ ...r, activities: typeof r.activities === "string" ? JSON.parse(r.activities) : r.activities })) as HeatmapDay[];
 }
 
 async function getLastWorkoutDetail() {
@@ -1018,7 +817,7 @@ export default async function HomePage({
             value: totalActivities,
             subtitle: `${Number(runStats?.total_km || 0).toFixed(0)} km running`,
             icon: <Activity className="h-4 w-4 text-purple-400" />,
-            info: "Total tracked activities across all sports in this period",
+            info: "Cardio sessions from Strava and strength workouts from Hevy in this period",
           },
         ]}
       />
@@ -1033,7 +832,6 @@ export default async function HomePage({
             { label: "Sessions", value: Number(tw.sessions), prev: lw ? Number(lw.sessions) : null, unit: "" },
             { label: "Duration", value: Number(tw.total_hours), prev: lw ? Number(lw.total_hours) : null, unit: "h" },
             { label: "Distance", value: Number(tw.total_km), prev: lw ? Number(lw.total_km) : null, unit: "km" },
-            { label: "Calories", value: Number(tw.total_cal), prev: lw ? Number(lw.total_cal) : null, unit: "kcal" },
           ];
         })()}
         streak={streak}
@@ -1375,6 +1173,7 @@ export default async function HomePage({
                 activities: Array.isArray(d.activities)
                   ? d.activities.map((a) => ({
                       activity_id: a.activity_id,
+                      strava_id: a.strava_id,
                       type_key: a.type_key,
                       name: a.name,
                       workout_id: a.workout_id || undefined,
@@ -1390,7 +1189,7 @@ export default async function HomePage({
       <Card className="mb-6">
         <CardHeader>
           <CardTitle className="text-sm font-medium text-muted-foreground">
-            Recent Activity
+            Recent Activity · Hevy & Strava
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -1403,6 +1202,7 @@ export default async function HomePage({
               duration_min: Number(a.duration_min),
               calories: a.calories ? Number(a.calories) : null,
               activity_id: a.activity_id,
+              strava_id: a.strava_id,
               workout_id: a.workout_id || undefined,
             }))}
           />
