@@ -39,9 +39,9 @@ const PAGES: PageSpec[] = [
   // Nutrition's h1 is a live date; assert on the always-present "Trajectory" tab (a link) instead.
   { path: "/nutrition", name: "Nutrition", title: "Soma: Nutrition", heading: "Trajectory", headingRole: "link" },
   { path: "/sleep", name: "Sleep", title: "Soma: Sleep", heading: "Sleep & Recovery" },
-  { path: "/activities", name: "Activities", title: "Soma: Activities", heading: "Activities" },
+  { path: "/activities", name: "Activities", title: "Soma: Cardio", heading: "Cardio" },
   { path: "/workouts", name: "Gym", title: "Soma: Gym", heading: "Workouts", navLabel: "Gym" },
-  { path: "/connections", name: "Sync", title: "Soma: Sync", heading: "Sync Hub", navLabel: "Sync" },
+  { path: "/connections", name: "Sync", title: "Soma: Connections", heading: "Connections", navLabel: "Sync" },
   { path: "/playlist", name: "Playlist", title: "Soma: Playlist", heading: "Playlist Builder" },
 ];
 

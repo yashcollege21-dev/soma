@@ -38,9 +38,11 @@ test("Training shows a fitness estimate and a plan", { tag: "@live-data" }, asyn
   expect(text).not.toMatch(/No fitness estimate yet|No (active )?training plan|No plan/i);
 });
 
-test("Running shows the routes of the last runs", { tag: "@live-data" }, async ({ page }) => {
+test("Running is sourced exclusively from Strava", { tag: "@live-data" }, async ({ page }) => {
   await page.goto("/running");
-  await expect(page.getByText(/^\d+ routes$/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Running", exact: true })).toBeVisible();
+  await expect(page.getByText("Read-only activity history from Strava.")).toBeVisible();
+  await expect(page.getByText(/^\d+ routes$/)).toHaveCount(0);
 });
 
 test("the water card warns of a lot of water with little sodium", { tag: "@live-data" }, async ({ page }) => {
@@ -53,17 +55,14 @@ test("the water card warns of a lot of water with little sodium", { tag: "@live-
   await page.getByTestId("hydration-card").screenshot({ path: "demo-pages/water-warning.png" });
 });
 
-test("the maps survive a change of the window's size", { tag: "@live-data" }, async ({ page }) => {
-  // maplibre-gl 6 took away map.transform, and an older react-map-gl read it on every resize (#1435).
+test("the read-only cardio view survives a change of the window's size", { tag: "@live-data" }, async ({ page }) => {
   const failed: string[] = [];
   page.on("pageerror", (e) => failed.push(e.message));
   await page.goto("/running");
-  await expect(page.locator("canvas.maplibregl-canvas").first()).toBeVisible();
-  const before = await page.locator("canvas.maplibregl-canvas").first().evaluate((c) => c.clientWidth);
+  await expect(page.getByText("Read-only activity history from Strava.")).toBeVisible();
   await page.setViewportSize({ width: 1000, height: 900 });
-  await expect.poll(() => page.locator("canvas.maplibregl-canvas").first().evaluate((c) => c.clientWidth)).not.toBe(before);
-  // The map sends its move events right after it takes the new size.
-  await page.waitForTimeout(500);
+  await expect(page.getByRole("heading", { name: "Running", exact: true })).toBeVisible();
+  await expect(page.getByText("Read-only activity history from Strava.")).toBeVisible();
   expect(failed).toEqual([]);
 });
 
