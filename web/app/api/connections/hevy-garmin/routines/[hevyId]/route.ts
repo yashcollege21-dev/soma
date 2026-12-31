@@ -1,3 +1,4 @@
+import { outboundSyncBlocked } from "@/lib/outbound-sync";
 import { NextRequest, NextResponse } from "next/server";
 import { DBTokenStore, GarminAuth } from "garmin-auth";
 import { getDb } from "@/lib/db";
@@ -15,6 +16,8 @@ export const maxDuration = 120;
  * Garmin with every day it is booked on.
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ hevyId: string }> }) {
+  const blocked = outboundSyncBlocked();
+  if (blocked) return blocked;
   const { hevyId } = await params;
   const parsed = parseRoutineAction(await req.json().catch(() => null));
   if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });

@@ -49,6 +49,7 @@ describe("POST /api/sync", () => {
     const res = await POST();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ started: true });
+    expect(fetchMock.mock.calls[0][0]).toBe("https://api.github.com/repos/yashcollege21-dev/soma/dispatches");
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ event_type: "sync-trigger" });
   });
 });

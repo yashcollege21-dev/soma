@@ -44,6 +44,7 @@ interface RecentActivity {
   calories: number | null;
   // One of these will be set depending on source
   activity_id?: string | null;
+  strava_id?: string | null;
   workout_id?: string;
 }
 
@@ -83,7 +84,9 @@ export function ClickableRecentActivity({ activities }: { activities: RecentActi
               onClick={() => {
                 if (isGym && a.workout_id) {
                   setSelectedWorkoutId(a.workout_id);
-                } else if (a.activity_id) {
+                } else if (a.strava_id) {
+                  window.open(`https://www.strava.com/activities/${encodeURIComponent(a.strava_id)}`, "_blank", "noopener,noreferrer");
+                  } else if (a.activity_id) {
                   setSelectedActivityId(a.activity_id);
                 }
               }}
@@ -92,7 +95,9 @@ export function ClickableRecentActivity({ activities }: { activities: RecentActi
                   e.preventDefault();
                   if (isGym && a.workout_id) {
                     setSelectedWorkoutId(a.workout_id);
-                  } else if (a.activity_id) {
+                  } else if (a.strava_id) {
+                    window.open(`https://www.strava.com/activities/${encodeURIComponent(a.strava_id)}`, "_blank", "noopener,noreferrer");
+                    } else if (a.activity_id) {
                     setSelectedActivityId(a.activity_id);
                   }
                 }

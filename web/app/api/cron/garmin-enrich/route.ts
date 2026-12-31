@@ -1,3 +1,4 @@
+import { outboundSyncBlocked } from "@/lib/outbound-sync";
 import { NextResponse } from "next/server";
 import { GarminAuth, DBTokenStore } from "garmin-auth";
 import { getDb } from "@/lib/db";
@@ -18,6 +19,8 @@ export const maxDuration = 300;
  * duplicate-image race. CRON_SECRET-gated.
  */
 export async function GET(req: Request): Promise<Response> {
+  const blocked = outboundSyncBlocked();
+  if (blocked) return blocked;
   const secret = process.env.CRON_SECRET;
   if (secret && req.headers.get("authorization") !== `Bearer ${secret}`) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });

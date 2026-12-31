@@ -10,7 +10,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useNow } from "@/lib/use-now";
 
-type SyncStatus = "never" | "running" | "success" | "error" | "completed";
+type SyncStatus = "never" | "running" | "success" | "error" | "completed" | "partial" | "failed";
 
 interface SyncState {
   status: SyncStatus;
@@ -135,8 +135,8 @@ export function SyncButton() {
   let tooltipText: string;
   if (isRunning) {
     tooltipText = "Syncing...";
-  } else if (state.status === "error" && state.error) {
-    tooltipText = `Last sync failed: ${state.error}`;
+  } else if (["error", "failed", "partial"].includes(state.status) && state.error) {
+    tooltipText = `Last sync needs attention: ${state.error}`;
   } else if (state.lastSync) {
     tooltipText = `Last synced: ${relativeTime(state.lastSync)}`;
   } else {
@@ -147,7 +147,7 @@ export function SyncButton() {
   let dotClass: string | null = null;
   if (isRunning) {
     dotClass = "bg-primary animate-pulse";
-  } else if (state.status === "error") {
+  } else if (["error", "failed", "partial"].includes(state.status)) {
     dotClass = "bg-red-400";
   } else if (state.status === "success" && isFresh) {
     dotClass = "bg-emerald-400";

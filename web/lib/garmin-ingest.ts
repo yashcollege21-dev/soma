@@ -15,9 +15,7 @@ import {
   buildRequest, type GarminRequest,
 } from "garmin-auth/endpoints";
 import { processDay } from "./garmin-parse-day";
-import { updateFitnessTrajectory } from "./fitness-stream";
 import { computeDailyReadiness } from "./readiness-stream";
-import { updateBodyComp } from "./body-comp-stream";
 import { extractKiteJumpsForActivity } from "./kite-jumps";
 import { dateInAthleteTz } from "./athlete-tz";
 
@@ -391,7 +389,17 @@ export interface IngestResult {
 export async function runGarminIngest(databaseUrl: string, sql: QueryFn): Promise<IngestResult> {
   // A flat DI row (Python fresh-login) would read as "needs MFA" (#723).
   const auth = new GarminAuth({ store: new DBTokenStore(databaseUrl) });
-  const client = pacedClient(await auth.client());
+  let authenticated: GarminClient;
+  try {
+    authenticated = await auth.client();
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    if (/MFA|fresh SSO/i.test(message)) {
+      throw new Error("Garmin needs a fresh sign-in. Open Connections → Garmin Connect → Sign in again. The dashboard and sync must use the same database.");
+    }
+    throw e;
+  }
+  const client = pacedClient(authenticated);
   const profile = (await client.connectapi(PROFILE_URL)) as { displayName?: string };
   const display = profile?.displayName;
   if (!display) throw new Error("Garmin profile has no displayName");
@@ -424,29 +432,16 @@ export async function runGarminIngest(databaseUrl: string, sql: QueryFn): Promis
   } catch (e) {
     console.warn(`  late weigh-in check failed: ${(e as Error).message}`);
   }
-  // Days with an activity Garmin holds and soma has not stored. Non-fatal: if the list call fails, the run
-  // goes on with the days it already has, as it did before this existed.
-  let activityCheck: ActivityCheck | null = null;
-  try {
-    activityCheck = await checkLateActivities(client, sql, athleteToday());
-    if (!activityCheck.complete) {
-      console.warn(`  the activity list was cut at ${activityCheck.listed} entries; older ones are not compared`);
-    }
-    for (const d of activityCheck.late) if (!dates.includes(d)) dates.push(d);
-    dates.sort().reverse();
-    if (activityCheck.late.length) console.log(`  late activities to collect: ${activityCheck.late.join(", ")}`);
-  } catch (e) {
-    console.warn(`  late activity check failed: ${(e as Error).message}`);
-  }
+  // Garmin is for daily health only. Strava owns cardio and Hevy owns lifts.
+  const activityCheck: ActivityCheck | null = null;
   let recordsSaved = 0;
-  let activitiesFound = 0;
+  const activitiesFound = 0;
   let daysParsed = 0;
   let rateLimited = false;
   for (const date of dates) {
     if (rateLimited) break;
     try {
       recordsSaved += await syncDay(client, sql, display, date);
-      activitiesFound += (await syncActivitiesForDate(client, sql, date)).length;
     } catch (e) {
       if (!(e instanceof TooManyRequestsError)) throw e;
       rateLimited = true;
@@ -457,19 +452,8 @@ export async function runGarminIngest(databaseUrl: string, sql: QueryFn): Promis
     try { const r = await processDay(sql, date); if (r.health) daysParsed += 1; }
     catch (e) { console.warn(`  parse failed for ${date}: ${(e as Error).message}`); }
   }
-  // Fitness trajectory (VO2max / EF / decoupling / race prediction) for today —
-  // uses the raw + parsed data just ingested. Non-fatal on failure.
-  let fitnessUpdated = false;
-  try {
-    const traj = await updateFitnessTrajectory(sql, athleteToday());
-    fitnessUpdated = traj !== null;
-  } catch (e) { console.warn(`  fitness trajectory failed: ${(e as Error).message}`); }
-
-  // Body composition: 7-day weight EMA + weight-adjusted VDOT / race prediction.
-  // Runs AFTER the fitness trajectory (needs its vo2max) and overwrites weight_kg
-  // with the smoothed value. Non-fatal on failure.
-  try { await updateBodyComp(sql, athleteToday()); }
-  catch (e) { console.warn(`  body comp failed: ${(e as Error).message}`); }
+  // Do not derive cardio fitness from Garmin activity history in this fork.
+  const fitnessUpdated = false;
 
   // Daily readiness (traffic light from HRV/sleep/RHR/body-battery z-scores) for
   // today — reads the daily_health_summary just parsed. Non-fatal on failure.

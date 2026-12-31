@@ -22,6 +22,7 @@ interface ActivityInfo {
   // A Hevy-only day has no Garmin activity behind it, so this is null there. Both click paths
   // below reach the workout modal by workout_id in that case.
   activity_id: string | null;
+  strava_id?: string | null;
   type_key: string;
   name: string;
   workout_id?: string;
@@ -146,7 +147,9 @@ export function ActivityHeatmap({ data, today }: { data: DayData[]; today: strin
       const activity = cell.activities[0];
       if (activity.type_key === "strength_training" && activity.workout_id) {
         setSelectedWorkoutId(activity.workout_id);
-      } else {
+      } else if (activity.strava_id) {
+        window.open(`https://www.strava.com/activities/${encodeURIComponent(activity.strava_id)}`, "_blank", "noopener,noreferrer");
+        } else {
         setSelectedActivityId(activity.activity_id);
       }
     } else {
@@ -167,7 +170,9 @@ export function ActivityHeatmap({ data, today }: { data: DayData[]; today: strin
     setFloatingMenu(null);
     if (activity.type_key === "strength_training" && activity.workout_id) {
       setSelectedWorkoutId(activity.workout_id);
-    } else {
+    } else if (activity.strava_id) {
+      window.open(`https://www.strava.com/activities/${encodeURIComponent(activity.strava_id)}`, "_blank", "noopener,noreferrer");
+      } else {
       setSelectedActivityId(activity.activity_id);
     }
   };

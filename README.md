@@ -1,3 +1,22 @@
+# Yash's training dashboard
+
+**Read-only personal dashboard.** Garmin Connect supplies daily health (sleep and steps), Hevy supplies lifts, and Strava supplies cardio. The dashboard never automatically forwards or uploads activities to another app.
+
+- Garmin: open **Connections → Garmin Connect → Sign in** and complete Garmin's own sign-in/MFA. The session is stored in Postgres. Do not put your Garmin password into GitHub Actions.
+- Hevy: use your Hevy API key in the dashboard or GitHub Actions secret.
+- Strava: connect in Connections using read-only OAuth. Create a Strava application at https://www.strava.com/settings/api and set its authorization callback domain to your Vercel hostname. The callback path is `/api/strava/callback`.
+- GitHub Actions is the sole scheduled import: hourly plus manual dispatch. It intentionally marks a partially failed import as failed while letting the other sources run.
+
+## Fork deployment
+
+In Vercel, use the `web` root directory. Set `DATABASE_URL` to the same database connection as the GitHub Actions secret, `NEXT_PUBLIC_BASE_URL` to the production URL, `GITHUB_OWNER_USERNAME` to `yashcollege21-dev`, and configure the GitHub OAuth settings and `AUTH_SECRET` as before. `GITHUB_PAT` is required for the in-app Sync Now button. Leave `SOMA_ENABLE_OUTBOUND_SYNC` unset or false.
+
+For Strava, set `STRAVA_CLIENT_ID` and `STRAVA_CLIENT_SECRET` in both Vercel and GitHub Actions. Use the existing Neon schema (`web/lib/db/schema.sql`); no schema change is needed. The first complete Strava import reads up to one year, then revisits the last 14 days. It excludes weight training and unsupported sport types.
+
+**Upstream documentation follows for reference.** Examples involving cross-app forwarding, the original owner's fork, or the retired Python Garmin login do not apply to this deployment.
+
+---
+
 <div align="center">
   <br>
   <img src="screenshots/banner.png" width="100%" alt="soma" />

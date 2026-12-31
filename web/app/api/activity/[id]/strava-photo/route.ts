@@ -1,3 +1,4 @@
+import { outboundSyncBlocked } from "@/lib/outbound-sync";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 
@@ -54,6 +55,8 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const blocked = outboundSyncBlocked();
+  if (blocked) return blocked;
   const { id } = await params;
   const body = await req.json().catch(() => ({})) as { branding?: boolean };
   const showBranding = body.branding !== false;

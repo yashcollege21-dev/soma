@@ -80,27 +80,14 @@ describe("pushWeightsToGarmin", () => {
  * hevy2garmin parity audit. A unit test cannot catch it, because the pipeline is a script with
  * side effects at import and nothing can load it, so this reads the source instead.
  */
-describe("the hourly pipeline actually calls it", () => {
-  const pipeline = readFileSync(
-    new URL("../scripts/sync-pipeline.mts", import.meta.url),
-    "utf8",
-  );
+describe("the read-only personal dashboard", () => {
+  const pipeline = readFileSync(new URL("../scripts/sync-pipeline.mts", import.meta.url), "utf8");
 
-  it("imports the pusher", () => {
-    expect(pipeline).toContain('from "../lib/weight-push"');
-  });
-
-  it("calls it inside the block that holds an authenticated Garmin client", () => {
-    expect(pipeline).toMatch(/pushWeightsToGarmin\(sql, garminClient!\)/);
-    // The call has to be inside `if (garminClient) {`, or it runs with a null client.
-    const guard = pipeline.indexOf("if (garminClient) {");
-    const call = pipeline.indexOf("pushWeightsToGarmin(sql, garminClient!)");
-    expect(guard).toBeGreaterThan(-1);
-    expect(call).toBeGreaterThan(guard);
-  });
-
-  it("runs as a named step, so a failure is recorded rather than thrown away", () => {
-    expect(pipeline).toContain('await step("weight-push"');
+  it("does not push weights or activities to Garmin in the scheduled pipeline", () => {
+    expect(pipeline).not.toContain('from "../lib/weight-push"');
+    expect(pipeline).not.toMatch(/pushWeightsToGarmin\(/);
+    expect(pipeline).not.toContain('await step("weight-push"');
+    expect(pipeline).not.toMatch(/uploadEnrichedToGarmin\(|pushPlanToGarmin\(|stageWatchMerges\(/);
   });
 });
 

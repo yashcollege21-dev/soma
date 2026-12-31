@@ -4,8 +4,8 @@ import { SYNC_BUSY_MESSAGE, syncLockHeld } from "@/lib/sync-lock";
 
 export const runtime = "nodejs";
 
-const GITHUB_OWNER = process.env.GITHUB_REPO_OWNER ?? "drkostas";
-const GITHUB_REPO = process.env.GITHUB_REPO_NAME ?? "soma";
+const GITHUB_OWNER = "yashcollege21-dev";
+const GITHUB_REPO = "soma";
 
 export async function POST() {
   const sql = getDb();

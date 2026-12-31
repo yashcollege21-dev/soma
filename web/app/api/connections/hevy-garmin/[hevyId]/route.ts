@@ -1,3 +1,4 @@
+import { outboundSyncBlocked } from "@/lib/outbound-sync";
 import { NextRequest, NextResponse } from "next/server";
 import { DBTokenStore, GarminAuth } from "garmin-auth";
 import { getDb } from "@/lib/db";
@@ -20,6 +21,8 @@ const ACTIONS: readonly QueueAction[] = ["skip", "mark", "requeue", "resend", "r
  * Each writes a new ledger row; only the last two reach Garmin.
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ hevyId: string }> }) {
+  const blocked = outboundSyncBlocked();
+  if (blocked) return blocked;
   const { hevyId } = await params;
   const body = (await req.json().catch(() => null)) as { action?: unknown; activity_id?: unknown } | null;
   const action = body?.action;

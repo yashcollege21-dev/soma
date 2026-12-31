@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { hiddenGarminCopies } from "@/lib/hevy-deleted";
-import { todayForRequest } from "@/lib/request-tz";
+import { todayForRequest, requestTz } from "@/lib/request-tz";
 
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -21,21 +20,22 @@ export async function GET() {
   const sql = getDb();
 
   try {
-    // Get per-day activity data for this week and last week
-    const hidden = await hiddenGarminCopies(sql);
+    const tz = await requestTz();
     const rows = await sql`
-      SELECT
-        (raw_json->>'startTimeLocal')::date as activity_date,
-        COUNT(*)::int as sessions,
-        COALESCE(SUM((raw_json->>'duration')::float / 3600.0), 0) as hours,
-        COALESCE(SUM((raw_json->>'distance')::float / 1000.0), 0) as km,
-        COALESCE(SUM((raw_json->>'calories')::float), 0) as calories
-      FROM garmin_activity_raw
-      WHERE endpoint_name = 'summary'
-        AND (raw_json->>'startTimeLocal')::timestamp >= DATE_TRUNC('week', ${today}::date) - INTERVAL '7 days'
-        AND NOT (activity_id = ANY(${hidden}::bigint[]))
-      GROUP BY activity_date
-      ORDER BY activity_date ASC
+      WITH sessions AS (
+      SELECT (raw_json->>'start_date_local')::date AS day,
+        COALESCE((raw_json->>'moving_time')::float, 0) / 3600.0 AS hours,
+        COALESCE((raw_json->>'distance')::float, 0) / 1000.0 AS km
+      FROM strava_raw_data WHERE endpoint_name = 'cardio_summary'
+      UNION ALL
+      SELECT ((raw_json->>'start_time')::timestamptz AT TIME ZONE ${tz})::date AS day,
+        GREATEST(0, EXTRACT(EPOCH FROM ((raw_json->>'end_time')::timestamptz - (raw_json->>'start_time')::timestamptz)) / 3600.0),
+        0::float
+      FROM hevy_raw_data WHERE endpoint_name = 'workout'
+    )
+      SELECT day AS activity_date, COUNT(*)::int AS sessions, SUM(hours) AS hours, SUM(km) AS km, 0 AS calories
+      FROM sessions WHERE day >= DATE_TRUNC('week', ${today}::date) - INTERVAL '7 days' AND day <= ${today}::date
+      GROUP BY day ORDER BY day
     `;
 
     // Build a map of date -> data
@@ -54,7 +54,7 @@ export async function GET() {
 
     // Compute the start of this week (Monday) and last week (Monday)
     // Using JS date math - DATE_TRUNC('week', ...) in PostgreSQL returns Monday
-    const now = new Date();
+    const now = new Date(today + "T00:00:00Z");
     // Get current day of week (0=Sun, 1=Mon, ..., 6=Sat)
     const currentDow = now.getUTCDay();
     // Calculate Monday of this week

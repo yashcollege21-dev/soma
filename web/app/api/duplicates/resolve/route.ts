@@ -1,3 +1,4 @@
+import { outboundSyncBlocked } from "@/lib/outbound-sync";
 import { NextResponse } from "next/server";
 import { GarminAuth, DBTokenStore } from "garmin-auth";
 import { getDb } from "@/lib/db";
@@ -22,6 +23,8 @@ interface ResolveRequest {
 }
 
 export async function POST(request: Request) {
+  const blocked = outboundSyncBlocked();
+  if (blocked) return blocked;
   const sql = getDb();
 
   try {

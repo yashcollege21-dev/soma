@@ -3,9 +3,7 @@ import { bearerMatches } from "@/lib/bearer";
 
 /**
  * Hevy webhook endpoint — receives POST when a workout is saved.
- * Triggers a GitHub Actions sync workflow to fetch the new workout. That run merges the workout
- * into its watch recording as soon as the recording reaches Garmin, checking again for up to 25
- * minutes (#1281).
+ * Triggers the dashboard's read-only GitHub Actions import when a workout is saved.
  *
  * Hevy is set up with HEVY_WEBHOOK_SECRET as its token. Without one set there is no way to tell
  * Hevy from anyone else, and anyone could start syncs, so the route refuses with 503 until it is
@@ -27,7 +25,7 @@ export async function POST(req: NextRequest) {
 
   // Trigger GitHub Actions sync workflow
   const ghToken = process.env.GITHUB_PAT;
-  const repo = process.env.GITHUB_REPO || "drkostas/soma";
+  const repo = "yashcollege21-dev/soma";
 
   if (ghToken) {
     try {
