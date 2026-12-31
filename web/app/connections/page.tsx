@@ -43,7 +43,7 @@ export default async function ConnectionsPage() {
           return (
             <Card key={platform}>
               <CardHeader>
-                <div className="flex items-center gap-2"><Icon className="w-5 h-5 text-muted-foreground" /><CardTitle className="text-base">{name}</CardTitle></div>
+                <div className="flex items-center gap-2"><Icon className="w-5 h-5 text-muted-foreground" /><CardTitle className="text-[1rem]">{name}</CardTitle></div>
                 <p className="text-xs text-muted-foreground">{role}</p>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -61,13 +61,13 @@ export default async function ConnectionsPage() {
           );
         })}
       </div>
-      <Card><CardHeader><CardTitle className="text-base">Import activity</CardTitle></CardHeader><CardContent className="space-y-4">
+      <Card><CardHeader><CardTitle className="text-[1rem]">Import activity</CardTitle></CardHeader><CardContent className="space-y-4">
         <p className="text-sm text-muted-foreground">GitHub Actions imports each source hourly. No workouts, routines, photos or weigh-ins are forwarded between apps.</p>
         <a href="https://github.com/yashcollege21-dev/soma/actions/workflows/sync.yml" target="_blank" rel="noreferrer" className="text-sm text-primary underline">Open Sync Health Data in GitHub</a>
         {runs.length === 0 ? <p className="text-sm text-muted-foreground">No imports recorded.</p> : runs.map((r, index) =>
           <div key={index} className="border-t border-border pt-3">
             <div className="flex justify-between text-sm"><span><LocalTime at={String(r.started_at)} /></span><Badge variant="outline">{String(r.status)}</Badge></div>
-            <p className="text-xs text-muted-foreground mt-1">{Number(r.records_synced ?? 0).toLocaleString()} records imported</p>
+            <p className="text-xs text-muted-foreground mt-1">{Number(r.records_synced ?? 0).toLocaleString("en-US")} records imported</p>
             {r.error_message && <p className="text-xs mt-1 text-amber-500 break-words">{String(r.error_message)}</p>}
           </div>
         )}
